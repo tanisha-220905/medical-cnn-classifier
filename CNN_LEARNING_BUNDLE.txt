@@ -1,0 +1,1170 @@
+
+==============================================================================
+STUDY GUIDE — PNEUMONIA CNN
+==============================================================================
+
+This is a single text bundle for studying an educational binary image classifier.
+It contains the actual project source, notebook cell code, observed Colab outputs,
+and local verification outcomes. It contains no raw X-ray images or model weights.
+The notebook's images and the trained checkpoint are separate artifacts.
+
+Suggested ChatGPT prompt
+"Teach me this project from beginner level. Start with the data flow, then explain
+each file and important line, the CNN layers, training callbacks, metrics and
+Grad-CAM. Use the actual results in this document. Explain why the model's
+recall is high while accuracy is only about 65%, and quiz me after each stage."
+
+Medical limitation
+This project is educational and has no clinical validation. Its predictions
+must not be used for diagnosis or treatment.
+
+==============================================================================
+PROJECT AND DATA FLOW
+==============================================================================
+
+1. scan_dataset finds train, val and test folders and labels NORMAL=0,
+   PNEUMONIA=1.
+2. OpenCV decodes grayscale images, resizes to 150 x 150, and scales pixels
+   to [0,1]. TensorFlow streams batches of shape (batch,150,150,1).
+3. Training-only random rotations and zooms augment inputs. Three convolution
+   blocks use batch normalization, ReLU and max pooling.
+4. Global average pooling feeds a dense layer, dropout and a sigmoid score.
+5. Adam minimizes binary cross-entropy. Validation loss selects best.keras.
+   Early stopping and learning-rate reduction monitor validation loss.
+6. The held-out test set supplies final metrics at threshold 0.5.
+7. Grad-CAM uses gradients of the pneumonia score to highlight influential
+   regions. It does not establish clinical reasoning or causality.
+
+==============================================================================
+COLAB RUN — OBSERVED ENVIRONMENT AND DATA
+==============================================================================
+
+Notebook: https://colab.research.google.com/drive/1_mztGo1BfFIt9HGv-uFK74Q6rJZzwKNq
+TensorFlow: 2.22.0
+GPUs: []
+Dataset source: paultimothymooney/chest-xray-pneumonia via kagglehub
+Colab cache path: /kaggle/input/chest-xray-pneumonia/chest_xray
+
+             NORMAL  PNEUMONIA
+train          1341       3875
+val               8          8
+test            234        390
+
+Model summary observed in Colab
+Input (None,150,150,1)
+RandomRotation -> RandomZoom
+Conv2D 16 -> BatchNormalization -> ReLU -> MaxPool (75,75,16)
+Conv2D 32 -> BatchNormalization -> ReLU -> MaxPool (37,37,32)
+Conv2D 64 -> BatchNormalization -> ReLU -> MaxPool (18,18,64)
+GlobalAveragePooling2D -> 64
+Dense 64 ReLU -> Dropout 0.4 -> Dense 1 sigmoid
+Total parameters: 27,857
+Trainable parameters: 27,633
+Non-trainable parameters: 224
+
+==============================================================================
+COLAB RUN — TRAINING LOG
+==============================================================================
+
+Requested 10 epochs, batch size 32. Training stopped after epoch 9.
+The following values are the rounded values printed by Keras.
+
+Epoch  train_accuracy  train_loss  val_accuracy  val_loss  learning_rate
+1      0.8451          0.3415      0.5000        3.5187    0.0010
+2      0.8901          0.2614      0.5000        4.4929    0.0010
+3      0.9151          0.2195      0.5000        3.4381    0.0010
+4      0.9218          0.1971      0.6250        0.6925    0.0010
+5      0.9262          0.1947      0.6875        0.7808    0.0010
+6      0.9291          0.1865      0.5000        2.6168    0.0010
+7      0.9367          0.1635      0.5625        0.7145    0.0010
+8      0.9452          0.1507      0.5000        1.3782    0.0005
+9      0.9463          0.1448      0.5625        1.0557    0.0005
+
+Best checkpoint: epoch 4, selected by lowest validation loss.
+Saved path in that runtime:
+ /content/medical_cnn/models/run_20261226_140043_875682/best.keras
+
+Training accuracy is measured on training data. Validation loss guides selection.
+The 16-image validation set is very small, so selection is noisy. The increasing
+training accuracy and unstable validation results suggest limited generalization.
+Keras warned that shuffle=True is ignored for a tf.data input. The training
+pipeline already shuffles its dataset.
+
+==============================================================================
+COLAB RUN — EXACT HELD-OUT METRICS
+==============================================================================
+{
+  "threshold": 0.5,
+  "accuracy": 0.6506410256410257,
+  "precision": 0.641914191419142,
+  "recall": 0.9974358974358974,
+  "f1": 0.7811244979919679,
+  "auc": 0.8322375630067939,
+  "confusion_matrix": [
+    [
+      17,
+      217
+    ],
+    [
+      1,
+      389
+    ]
+  ],
+  "classification_report": {
+    "NORMAL": {
+      "precision": 0.9444444444444444,
+      "recall": 0.07264957264957266,
+      "f1-score": 0.1349206349206349,
+      "support": 234.0
+    },
+    "PNEUMONIA": {
+      "precision": 0.641914191419142,
+      "recall": 0.9974358974358974,
+      "f1-score": 0.7811244979919679,
+      "support": 390.0
+    },
+    "accuracy": 0.6506410256410257,
+    "macro avg": {
+      "precision": 0.7931793179317932,
+      "recall": 0.535042735042735,
+      "f1-score": 0.4580225664563014,
+      "support": 624.0
+    },
+    "weighted avg": {
+      "precision": 0.7553630363036304,
+      "recall": 0.6506410256410257,
+      "f1-score": 0.538798049340218,
+      "support": 624.0
+    }
+  }
+}
+
+==============================================================================
+HOW TO READ THE TEST RESULTS
+==============================================================================
+
+Confusion matrix rows are actual labels and columns are predicted labels.
+                       predicted NORMAL  predicted PNEUMONIA
+actual NORMAL                        17                  217
+actual PNEUMONIA                      1                  389
+
+Accuracy = (17+389)/624 = 65.06%.
+Precision = 389/(389+217) = 64.19%.
+Recall = 389/(389+1) = 99.74%.
+F1 = harmonic mean of precision and recall = 78.11%.
+ROC AUC = 0.8322, measured across thresholds using continuous scores.
+
+A false negative is a pneumonia image predicted NORMAL. A false positive is
+a normal image predicted PNEUMONIA. The model missed one pneumonia image but
+flagged 217 of 234 normal images. The 0.5 threshold produced many false
+positives. AUC describes ranking across thresholds and does not guarantee
+good accuracy at 0.5. Threshold tuning must use validation data, and any future
+comparison needs a fresh held-out test set if the old test influenced decisions.
+
+Colab generated accuracy.png, loss.png, confusion_matrix.png, roc.png,
+gradcam.png, feature_maps.png and filters.png. The notebook displayed plots.
+The ZIP download cell packages the checkpoint and outputs. The plots and model
+weights are not embedded in this text file. The runtime is temporary.
+The Grad-CAM cell emitted a Keras input-structure warning and still produced
+plots. Heatmaps are coarse and may highlight artifacts.
+
+==============================================================================
+LOCAL RUN — OBSERVED RESULTS
+==============================================================================
+
+The local workspace contained an outer chest_xray split and a nested copy.
+The outer copy was used without modifying either dataset. The nested copy had
+different file counts, so it was excluded from the audit.
+
+Local split counts
+             NORMAL  PNEUMONIA
+train          1341       3875
+val               8          8
+test            234        390
+Total 5,856 supported images.
+
+SHA-256 cross-split byte-identical pairs: 0
+Full OpenCV decode and resize audit: Decoded 5856 Failed 0
+All resized images had shape (150,150,1). Hashing cannot detect all
+near-duplicates or establish patient independence.
+
+Commands from the repository root, with the local virtual environment:
+ .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+ .\.venv\Scripts\python.exe main.py explore --out outputs/exploration
+ .\.venv\Scripts\python.exe -m compileall -q src main.py tests
+ .\.venv\Scripts\python.exe main.py --help
+
+Unit test outcome
+ test_duplicate_detection — passed
+ test_invalid_image — passed
+ test_missing_folder — passed
+ test_scan_and_labels — passed
+ test_dataset_shape — failed at TensorFlow import
+ test_forward_and_gradcam — failed at TensorFlow import
+
+Observed error: ImportError: DLL load failed while importing
+_pywrap_tf_session: An Application Control policy has blocked this file.
+The second error also named _pywrap_py_exception_registry.
+The local CNN could not be trained or evaluated in that environment.
+Colab training and evaluation above succeeded independently.
+
+Exploration completed and wrote outputs/exploration/distribution.csv,
+distribution.png and samples.png. Python compilation and all three notebook
+cell syntax checks passed. CLI help listed explore, train, evaluate, interpret.
+
+==============================================================================
+LOCAL AND COLAB SOURCE FILES
+==============================================================================
+
+The source below is copied from the local project. The Colab bootstrap embedded
+these src modules and main.py in the notebook. The code is included in full
+so a tutor can refer to exact functions and lines.
+
+==============================================================================
+FILE: src/__init__.py
+==============================================================================
+"""Educational chest X-ray classification package."""
+
+==============================================================================
+FILE: src/config.py
+==============================================================================
+"""Shared paths and reproducibility settings."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLASSES = ("NORMAL", "PNEUMONIA")
+IMAGE_SIZE = (150, 150)
+SEED = 42
+
+
+def default_data_dir():
+    """Prefer the bundled sibling dataset, then the standard data location."""
+    candidates = (ROOT.parent / "chest_xray", ROOT / "data" / "chest_xray")
+    return next((path for path in candidates if all((path / s).is_dir()
+                 for s in ("train", "val", "test"))), candidates[1])
+
+==============================================================================
+FILE: src/data_loader.py
+==============================================================================
+"""Inspect the original split layout without moving any images."""
+import hashlib
+from pathlib import Path
+
+from .config import CLASSES
+
+EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
+
+
+def scan_dataset(data_dir):
+    """Return records with path, split and numeric label in deterministic order."""
+    root = Path(data_dir).resolve()
+    records = []
+    for split in ("train", "val", "test"):
+        for label, name in enumerate(CLASSES):
+            folder = root / split / name
+            if not folder.is_dir():
+                raise FileNotFoundError(f"Missing dataset folder: {folder}")
+            paths = sorted(p for p in folder.rglob("*")
+                           if p.is_file() and p.suffix.lower() in EXTENSIONS
+                           and not p.name.startswith("."))
+            if not paths:
+                raise ValueError(f"No supported images in {folder}")
+            records.extend({"path": p, "split": split, "label": label}
+                           for p in paths)
+    return records
+
+
+def distribution(records):
+    """Return a table of counts using the fixed class ordering."""
+    import pandas as pd
+    frame = pd.DataFrame(records)
+    counts = pd.crosstab(frame["split"], frame["label"])
+    return counts.reindex(index=["train", "val", "test"], columns=[0, 1],
+                          fill_value=0).rename(columns=dict(enumerate(CLASSES)))
+
+
+def cross_split_duplicates(records):
+    """Find byte-identical files across splits. This cannot detect patient overlap."""
+    seen = {}
+    collisions = []
+    for record in records:
+        digest = hashlib.sha256()
+        with record["path"].open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        key = digest.digest()
+        previous = seen.setdefault(key, record)
+        if previous["split"] != record["split"]:
+            collisions.append((previous["path"], record["path"]))
+    return collisions
+
+
+def assert_no_cross_split_duplicates(records):
+    """Stop training if exact cross-split duplicates are found."""
+    duplicates = cross_split_duplicates(records)
+    if duplicates:
+        raise ValueError(f"Found {len(duplicates)} cross-split duplicate(s), e.g. "
+                         f"{duplicates[0]}. Resolve leakage before training.")
+
+==============================================================================
+FILE: src/preprocessing.py
+==============================================================================
+"""Image decoding and streaming TensorFlow input pipelines."""
+import cv2
+import numpy as np
+
+from .config import IMAGE_SIZE, SEED
+
+
+def read_image(path):
+    """Read a grayscale image, resize and normalize to float32 in [0, 1]."""
+    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if image is None:
+        raise ValueError(f"Cannot decode image: {path}")
+    height, width = IMAGE_SIZE
+    image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+    return (image.astype(np.float32) / 255.0)[..., None]
+
+
+def make_dataset(records, split, batch_size=32):
+    """Stream images for a single split. Only training is shuffled."""
+    import tensorflow as tf
+    selected = [r for r in records if r["split"] == split]
+    if not selected:
+        raise ValueError(f"Empty split: {split}")
+    paths = [str(r["path"]) for r in selected]
+    labels = np.asarray([r["label"] for r in selected], dtype=np.float32)
+    ds = tf.data.Dataset.from_tensor_slices((paths, labels))
+    if split == "train":
+        ds = ds.shuffle(len(paths), seed=SEED, reshuffle_each_iteration=True)
+
+    def decode(path, label):
+        def load(value):
+            return read_image(value.numpy().decode("utf-8"))
+        image = tf.py_function(load, [path], tf.float32)
+        image.set_shape((*IMAGE_SIZE, 1))
+        return image, tf.reshape(label, (1,))
+
+    return ds.map(decode, num_parallel_calls=tf.data.AUTOTUNE,
+                  deterministic=True).batch(batch_size).prefetch(tf.data.AUTOTUNE)
+
+==============================================================================
+FILE: src/model.py
+==============================================================================
+"""A small CNN trained from scratch."""
+import random
+
+import numpy as np
+
+from .config import IMAGE_SIZE, SEED
+
+
+def set_seeds():
+    """Seed Python, NumPy and TensorFlow."""
+    import tensorflow as tf
+    random.seed(SEED)
+    np.random.seed(SEED)
+    tf.keras.utils.set_random_seed(SEED)
+
+
+def build_model():
+    """Build a binary classifier with training-only augmentation layers."""
+    from tensorflow.keras import Sequential, layers, regularizers
+    model = Sequential([
+        layers.Input(shape=(*IMAGE_SIZE, 1)),
+        layers.RandomRotation(0.03, seed=SEED),
+        layers.RandomZoom(0.05, seed=SEED + 1),
+        layers.Conv2D(16, 3, padding="same", use_bias=False),
+        layers.BatchNormalization(),
+        layers.Activation("relu"),
+        layers.MaxPooling2D(),
+        layers.Conv2D(32, 3, padding="same", use_bias=False),
+        layers.BatchNormalization(),
+        layers.Activation("relu"),
+        layers.MaxPooling2D(),
+        layers.Conv2D(64, 3, padding="same", use_bias=False),
+        layers.BatchNormalization(),
+        layers.Activation("relu"),
+        layers.MaxPooling2D(),
+        layers.GlobalAveragePooling2D(),
+        layers.Dense(64, activation="relu", kernel_regularizer=regularizers.l2(1e-4)),
+        layers.Dropout(0.4, seed=SEED + 2),
+        layers.Dense(1, activation="sigmoid"),
+    ], name="custom_cnn")
+    model.compile(optimizer="adam", loss="binary_crossentropy", metrics=["accuracy"])
+    return model
+
+==============================================================================
+FILE: src/train.py
+==============================================================================
+"""Train using the original train and validation splits."""
+import json
+from pathlib import Path
+
+from .data_loader import assert_no_cross_split_duplicates, scan_dataset
+from .model import build_model, set_seeds
+from .preprocessing import make_dataset
+
+
+def plot_history(history, output_dir):
+    import matplotlib.pyplot as plt
+    for metric in ("accuracy", "loss"):
+        fig, ax = plt.subplots()
+        ax.plot(history[metric], label="Training")
+        ax.plot(history["val_" + metric], label="Validation")
+        ax.set(xlabel="Epoch", ylabel=metric.title(), title=metric.title())
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(Path(output_dir) / f"{metric}.png")
+        plt.close(fig)
+
+
+def train(data_dir, run_dir, epochs=20, batch_size=32):
+    """Train and save the best validation-loss checkpoint in a new run directory."""
+    import tensorflow as tf
+    if epochs < 1 or batch_size < 1:
+        raise ValueError("epochs and batch_size must be positive")
+    records = scan_dataset(data_dir)
+    assert_no_cross_split_duplicates(records)
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=False)
+    set_seeds()
+    train_ds = make_dataset(records, "train", batch_size)
+    val_ds = make_dataset(records, "val", batch_size)
+    model = build_model()
+    callbacks = [
+        tf.keras.callbacks.ModelCheckpoint(str(run_dir / "best.keras"),
+            monitor="val_loss", save_best_only=True),
+        tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=5,
+            restore_best_weights=True),
+        tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5,
+            patience=3, min_lr=1e-6),
+    ]
+    history = model.fit(train_ds, validation_data=val_ds, epochs=epochs,
+                        callbacks=callbacks).history
+    history = {key: [float(v) for v in values] for key, values in history.items()}
+    (run_dir / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
+    plot_history(history, run_dir)
+    return run_dir / "best.keras"
+
+==============================================================================
+FILE: src/evaluate.py
+==============================================================================
+"""Evaluate a fixed checkpoint on the held-out test split."""
+import json
+from pathlib import Path
+
+import numpy as np
+
+from .config import CLASSES
+from .data_loader import scan_dataset
+from .preprocessing import make_dataset
+
+
+def evaluate(data_dir, model_path, output_dir, batch_size=32):
+    """Write actual test metrics and plots to a new directory."""
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+    import tensorflow as tf
+    from sklearn.metrics import (accuracy_score, precision_score, recall_score,
+        f1_score, confusion_matrix, classification_report, roc_curve, roc_auc_score)
+
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    records = scan_dataset(data_dir)
+    ds = make_dataset(records, "test", batch_size)
+    model = tf.keras.models.load_model(model_path)
+    probabilities, labels = [], []
+    for images, targets in ds:
+        probabilities.extend(model(images, training=False).numpy().ravel())
+        labels.extend(targets.numpy().ravel())
+    labels = np.asarray(labels, dtype=int)
+    probabilities = np.asarray(probabilities)
+    predictions = (probabilities >= 0.5).astype(int)
+    matrix = confusion_matrix(labels, predictions, labels=[0, 1])
+    metrics = {
+        "threshold": 0.5,
+        "accuracy": float(accuracy_score(labels, predictions)),
+        "precision": float(precision_score(labels, predictions, zero_division=0)),
+        "recall": float(recall_score(labels, predictions, zero_division=0)),
+        "f1": float(f1_score(labels, predictions, zero_division=0)),
+        "auc": float(roc_auc_score(labels, probabilities)),
+        "confusion_matrix": matrix.tolist(),
+        "classification_report": classification_report(labels, predictions,
+            labels=[0, 1], target_names=CLASSES, output_dict=True, zero_division=0),
+    }
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
+    (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    fig, ax = plt.subplots()
+    sns.heatmap(matrix, annot=True, fmt="d", cmap="Blues", xticklabels=CLASSES,
+                yticklabels=CLASSES, ax=ax)
+    ax.set(xlabel="Predicted", ylabel="Actual", title="Test confusion matrix")
+    fig.tight_layout()
+    fig.savefig(output_dir / "confusion_matrix.png")
+    plt.close(fig)
+    fpr, tpr, _ = roc_curve(labels, probabilities)
+    fig, ax = plt.subplots()
+    ax.plot(fpr, tpr, label=f"AUC = {metrics['auc']:.3f}")
+    ax.plot([0, 1], [0, 1], "--", color="gray")
+    ax.set(xlabel="False positive rate", ylabel="True positive rate", title="Test ROC")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(output_dir / "roc.png")
+    plt.close(fig)
+    return metrics
+
+==============================================================================
+FILE: src/gradcam.py
+==============================================================================
+"""Inspect convolutional activations, filters and Grad-CAM explanations."""
+from pathlib import Path
+
+import numpy as np
+
+from .data_loader import scan_dataset
+from .preprocessing import read_image
+
+
+def gradcam(model, image, layer_name):
+    """Compute a positive-class Grad-CAM for a single normalized image."""
+    import tensorflow as tf
+    target = model.get_layer(layer_name)
+    # Run the Sequential layers explicitly to retain the activation tensor.
+    x = tf.convert_to_tensor(image[None, ...])
+    with tf.GradientTape() as tape:
+        tape.watch(x)
+        activation = None
+        for layer in model.layers:
+            x = layer(x, training=False)
+            if layer is target:
+                activation = x
+        if activation is None:
+            raise ValueError("Target layer was not reached")
+        score = x[:, 0]
+    gradients = tape.gradient(score, activation)
+    weights = tf.reduce_mean(gradients, axis=(1, 2), keepdims=True)
+    heat = tf.reduce_sum(weights * activation, axis=-1)[0]
+    heat = tf.maximum(heat, 0)
+    heat = tf.math.divide_no_nan(heat, tf.reduce_max(heat))
+    return heat.numpy()
+
+
+def visualize(data_dir, model_path, output_dir, index=0):
+    """Save test image, positive-class Grad-CAM, feature maps and first filters."""
+    import cv2
+    import matplotlib.pyplot as plt
+    import tensorflow as tf
+    records = [r for r in scan_dataset(data_dir) if r["split"] == "test"]
+    if not 0 <= index < len(records):
+        raise IndexError(f"Test index must be between 0 and {len(records)-1}")
+    image = read_image(records[index]["path"])
+    model = tf.keras.models.load_model(model_path)
+    convs = [layer for layer in model.layers
+             if isinstance(layer, tf.keras.layers.Conv2D)]
+    if not convs:
+        raise ValueError("Model contains no Conv2D layers")
+    heat = gradcam(model, image, convs[-1].name)
+    heat = cv2.resize(heat, (image.shape[1], image.shape[0]))
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
+    fig, axes = plt.subplots(1, 3, figsize=(10, 4))
+    axes[0].imshow(image[..., 0], cmap="gray")
+    axes[1].imshow(heat, cmap="jet", vmin=0, vmax=1)
+    axes[2].imshow(image[..., 0], cmap="gray")
+    axes[2].imshow(heat, cmap="jet", alpha=0.4, vmin=0, vmax=1)
+    for ax, title in zip(axes, ("X-ray", "Pneumonia Grad-CAM", "Overlay")):
+        ax.set_title(title)
+        ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(output_dir / "gradcam.png")
+    plt.close(fig)
+    intermediate = tf.keras.Model(model.inputs, convs[-1].output)
+    maps = intermediate(image[None, ...], training=False).numpy()[0]
+    fig, axes = plt.subplots(2, 4, figsize=(8, 4))
+    for i, ax in enumerate(axes.flat):
+        ax.imshow(maps[..., i], cmap="viridis")
+        ax.set_title(f"Channel {i}")
+        ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(output_dir / "feature_maps.png")
+    plt.close(fig)
+    filters = convs[0].get_weights()[0]
+    fig, axes = plt.subplots(2, 4, figsize=(8, 4))
+    for i, ax in enumerate(axes.flat):
+        ax.imshow(filters[:, :, 0, i], cmap="coolwarm")
+        ax.set_title(f"Filter {i}")
+        ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(output_dir / "filters.png")
+    plt.close(fig)
+
+==============================================================================
+FILE: main.py
+==============================================================================
+"""Run from the repository root: python main.py --help."""
+import argparse
+from pathlib import Path
+
+from src.config import default_data_dir
+from src.data_loader import scan_dataset, distribution, cross_split_duplicates
+
+
+def explore(data_dir, output_dir):
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+    from src.config import CLASSES
+    from src.preprocessing import read_image
+    records = scan_dataset(data_dir)
+    counts = distribution(records)
+    print(counts)
+    duplicates = cross_split_duplicates(records)
+    print(f"Cross-split byte-identical pairs: {len(duplicates)}")
+    for pair in duplicates[:5]:
+        print(pair)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=False)
+    counts.to_csv(output_dir / "distribution.csv")
+    fig, ax = plt.subplots()
+    sns.heatmap(counts, annot=True, fmt="d", cmap="Blues", ax=ax)
+    ax.set_title("Image counts by split")
+    fig.tight_layout()
+    fig.savefig(output_dir / "distribution.png")
+    plt.close(fig)
+    fig, axes = plt.subplots(1, 2, figsize=(7, 4))
+    for label, ax in enumerate(axes):
+        record = next(r for r in records if r["split"] == "train" and r["label"] == label)
+        ax.imshow(read_image(record["path"])[..., 0], cmap="gray")
+        ax.set_title(CLASSES[label])
+        ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(output_dir / "samples.png")
+    plt.close(fig)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=default_data_dir(),
+                        help="Directory containing train, val and test")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("explore")
+    p.add_argument("--out", type=Path, required=True)
+    p = sub.add_parser("train")
+    p.add_argument("--out", type=Path, required=True, help="New run directory")
+    p.add_argument("--epochs", type=int, default=20)
+    p.add_argument("--batch-size", type=int, default=32)
+    p = sub.add_parser("evaluate")
+    p.add_argument("--model", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--batch-size", type=int, default=32)
+    p = sub.add_parser("interpret")
+    p.add_argument("--model", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--index", type=int, default=0)
+    args = parser.parse_args()
+    if args.command == "explore":
+        explore(args.data, args.out)
+    elif args.command == "train":
+        from src.train import train
+        print(train(args.data, args.out, args.epochs, args.batch_size))
+    elif args.command == "evaluate":
+        from src.evaluate import evaluate
+        print(evaluate(args.data, args.model, args.out, args.batch_size))
+    else:
+        from src.gradcam import visualize
+        visualize(args.data, args.model, args.out, args.index)
+
+
+if __name__ == "__main__":
+    main()
+
+==============================================================================
+FILE: tests/test_project.py
+==============================================================================
+"""Small tests that do not require a dataset or a trained model."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+
+from src.config import CLASSES, IMAGE_SIZE
+from src.data_loader import scan_dataset, cross_split_duplicates
+
+
+class DatasetTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        for split in ("train", "val", "test"):
+            for name in CLASSES:
+                folder = self.root / split / name
+                folder.mkdir(parents=True)
+                (folder / "sample.jpg").write_bytes(f"{split}/{name}".encode())
+
+    def test_scan_and_labels(self):
+        records = scan_dataset(self.root)
+        self.assertEqual(len(records), 6)
+        self.assertEqual([r["label"] for r in records], [0, 1, 0, 1, 0, 1])
+        self.assertEqual(cross_split_duplicates(records), [])
+
+    def test_duplicate_detection(self):
+        (self.root / "val" / "NORMAL" / "sample.jpg").write_bytes(b"train/NORMAL")
+        self.assertEqual(len(cross_split_duplicates(scan_dataset(self.root))), 1)
+
+    def test_missing_folder(self):
+        (self.root / "val" / "NORMAL" / "sample.jpg").unlink()
+        (self.root / "val" / "NORMAL").rmdir()
+        with self.assertRaises(FileNotFoundError):
+            scan_dataset(self.root)
+
+    @unittest.skipUnless(importlib.util.find_spec("cv2"), "OpenCV unavailable")
+    def test_invalid_image(self):
+        from src.preprocessing import read_image
+        with self.assertRaises(ValueError):
+            read_image(self.root / "train" / "NORMAL" / "sample.jpg")
+
+
+@unittest.skipUnless(importlib.util.find_spec("tensorflow"), "TensorFlow unavailable")
+class ModelTests(unittest.TestCase):
+    def test_forward_and_gradcam(self):
+        import numpy as np
+        import tensorflow as tf
+        from src.model import build_model, set_seeds
+        from src.gradcam import gradcam
+        set_seeds()
+        model = build_model()
+        image = np.zeros((*IMAGE_SIZE, 1), dtype=np.float32)
+        result = model(image[None], training=False)
+        self.assertEqual(tuple(result.shape), (1, 1))
+        conv = [l for l in model.layers if isinstance(l, tf.keras.layers.Conv2D)][-1]
+        heat = gradcam(model, image, conv.name)
+        self.assertTrue(np.isfinite(heat).all())
+
+    def test_dataset_shape(self):
+        import cv2
+        import numpy as np
+        from src.preprocessing import make_dataset
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.png"
+            cv2.imwrite(str(path), np.full((32, 40), 255, dtype=np.uint8))
+            ds = make_dataset([{"path": path, "label": 1, "split": "val"}], "val", 1)
+            images, labels = next(iter(ds))
+            self.assertEqual(tuple(images.shape), (1, *IMAGE_SIZE, 1))
+            self.assertEqual(tuple(labels.shape), (1, 1))
+            self.assertAlmostEqual(float(images[0, 0, 0, 0]), 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+==============================================================================
+FILE: requirements.txt
+==============================================================================
+tensorflow>=2.16,<2.22
+numpy>=1.26,<2.3
+pandas>=2.1,<4
+matplotlib>=3.8,<4
+seaborn>=0.13,<1
+opencv-python-headless>=4.8,<4.12
+scikit-learn>=1.4,<2
+jupyterlab>=4,<5
+
+==============================================================================
+FILE: build_colab.py
+==============================================================================
+"""Build a standalone Colab notebook from the current project modules."""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DEST = ROOT / "Pneumonia_CNN_Colab.ipynb"
+
+
+def cell(kind, source):
+    result = {"cell_type": kind, "metadata": {}, "source": source.splitlines(True)}
+    if kind == "code":
+        result.update(execution_count=None, outputs=[])
+    return result
+
+
+def main():
+    if DEST.exists():
+        raise FileExistsError(f"Notebook already exists: {DEST}")
+    modules = {str(p.relative_to(ROOT)).replace("\\", "/"): p.read_text(encoding="utf-8")
+               for p in sorted((ROOT / "src").glob("*.py"))}
+    modules["main.py"] = (ROOT / "main.py").read_text(encoding="utf-8")
+    bootstrap = (
+        "from pathlib import Path\n"
+        "import os, sys\n"
+        "project = Path('/content/medical_cnn')\n"
+        "project.mkdir(parents=True, exist_ok=True)\n"
+        f"source_files = {modules!r}\n"
+        "for name, content in source_files.items():\n"
+        "    path = project / name\n"
+        "    path.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    path.write_text(content, encoding='utf-8')\n"
+        "os.chdir(project)\n"
+        "sys.path.insert(0, str(project))\n"
+    )
+    cells = [
+        cell("markdown", "# Pneumonia detection with a custom CNN\nEducational only. This notebook downloads the public Chest X-Ray Images (Pneumonia) dataset into the temporary Colab runtime, trains a CNN from scratch, and evaluates the selected checkpoint. It does not upload local patient images. A GPU runtime is optional.\n"),
+        cell("code", "%pip -q install kagglehub opencv-python-headless seaborn\n"),
+        cell("code", bootstrap),
+        cell("markdown", "## Load the public dataset\nThe original train, validation and test folders are preserved. Source: [Kaggle dataset](https://www.kaggle.com/datasets/paultimothymooney/chest-xray-pneumonia).\n"),
+        cell("code", "import kagglehub\nfrom src.data_loader import scan_dataset, distribution, assert_no_cross_split_duplicates\nlocation = Path(kagglehub.dataset_download('paultimothymooney/chest-xray-pneumonia'))\ncandidates = [p.parent for p in location.rglob('train') if p.is_dir() and all((p.parent / s / 'NORMAL').is_dir() and (p.parent / s / 'PNEUMONIA').is_dir() for s in ('train','val','test')) and '__MACOSX' not in p.parts]\nif not candidates:\n    raise FileNotFoundError(f'No split folders under {location}')\ndata = min(candidates, key=lambda p: (len(p.parts), str(p)))\nrecords = scan_dataset(data)\nprint(data)\nprint(distribution(records))\nassert_no_cross_split_duplicates(records)\n"),
+        cell("markdown", "## Explore training images\nThe validation set is small. Keep the test set reserved for final evaluation.\n"),
+        cell("code", "import matplotlib.pyplot as plt\nfrom src.preprocessing import read_image\nfrom src.config import CLASSES\nfig, axes = plt.subplots(1, 2, figsize=(7, 4))\nfor label, ax in enumerate(axes):\n    row = next(r for r in records if r['split'] == 'train' and r['label'] == label)\n    ax.imshow(read_image(row['path'])[..., 0], cmap='gray')\n    ax.set_title(CLASSES[label]); ax.axis('off')\nplt.show()\n"),
+        cell("markdown", "## Build and train\nThree convolution blocks learn features. Global average pooling and a sigmoid output produce a pneumonia score. Augmentation applies only during training.\n"),
+        cell("code", "import tensorflow as tf\nfrom src.model import build_model, set_seeds\nfrom src.train import train\nprint('TensorFlow:', tf.__version__, 'GPUs:', tf.config.list_physical_devices('GPU'))\nset_seeds()\nbuild_model().summary()\n"),
+        cell("code", "from datetime import datetime\nrun = project / 'models' / datetime.now().strftime('run_%Y%m%d_%H%M%S_%f')\nbest = train(data, run, epochs=10, batch_size=32)\nprint('Best checkpoint:', best)\n"),
+        cell("code", "from IPython.display import display, Image\nfor name in ('accuracy.png', 'loss.png'):\n    display(Image(filename=str(run / name)))\n"),
+        cell("markdown", "## Final test evaluation\nEvaluate the checkpoint chosen by validation loss. Recall measures how many pneumonia cases were detected. False negatives are pneumonia cases predicted as normal.\n"),
+        cell("code", "from src.evaluate import evaluate\nmetrics = evaluate(data, best, run / 'evaluation')\nprint({k: metrics[k] for k in ('accuracy','precision','recall','f1','auc')})\ndisplay(Image(filename=str(run / 'evaluation' / 'confusion_matrix.png')))\ndisplay(Image(filename=str(run / 'evaluation' / 'roc.png')))\n"),
+        cell("markdown", "## Interpretability\nGrad-CAM highlights regions associated with the pneumonia score. It cannot establish that the model reasons correctly.\n"),
+        cell("code", "from src.gradcam import visualize\nvisualize(data, best, run / 'interpretation', index=0)\nfor name in ('gradcam.png','feature_maps.png','filters.png'):\n    display(Image(filename=str(run / 'interpretation' / name)))\n"),
+        cell("markdown", "## Save results\nColab storage is temporary. Download the checkpoint, metrics and plots as a ZIP using the cell below. The ZIP excludes the dataset. This project is educational and is not clinically validated.\n"),
+        cell("code", "import shutil\nfrom google.colab import files\narchive = shutil.make_archive(str(project / 'cnn_results'), 'zip', root_dir=run)\nfiles.download(archive)\n"),
+    ]
+    notebook = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "colab": {"name": DEST.name}}, "nbformat": 4, "nbformat_minor": 4}
+    DEST.write_text(json.dumps(notebook, indent=1), encoding="utf-8")
+    print(DEST)
+
+
+if __name__ == "__main__":
+    main()
+
+==============================================================================
+FILE: .gitignore
+==============================================================================
+__pycache__/
+*.py[cod]
+.venv/
+.ipynb_checkpoints/
+.pytest_cache/
+data/*
+!data/README.md
+outputs/*
+!outputs/.gitkeep
+models/*
+!models/.gitkeep
+*.keras
+*.h5
+.DS_Store
+
+==============================================================================
+COLAB NOTEBOOK — CODE AND MARKDOWN CELLS
+==============================================================================
+
+The following cells come from the local notebook used for upload. A metrics
+display cell was subsequently added at the top of the saved Colab notebook.
+Its code is included after the uploaded cells. The actual outputs are recorded
+above. The bootstrap repeats source strings to create files in /content.
+
+==============================================================================
+COLAB UPLOADED CELL 0 (markdown)
+==============================================================================
+# Pneumonia detection with a custom CNN
+Educational only. This notebook downloads the public Chest X-Ray Images (Pneumonia) dataset into the temporary Colab runtime, trains a CNN from scratch, and evaluates the selected checkpoint. It does not upload local patient images. A GPU runtime is optional.
+
+==============================================================================
+COLAB UPLOADED CELL 1 (code)
+==============================================================================
+%pip -q install kagglehub opencv-python-headless seaborn
+
+==============================================================================
+COLAB UPLOADED CELL 2 (code)
+==============================================================================
+from pathlib import Path
+import os, sys
+project = Path('/content/medical_cnn')
+project.mkdir(parents=True, exist_ok=True)
+source_files = {'src/__init__.py': '"""Educational chest X-ray classification package."""\n', 'src/config.py': '"""Shared paths and reproducibility settings."""\nfrom pathlib import Path\n\nROOT = Path(__file__).resolve().parents[1]\nCLASSES = ("NORMAL", "PNEUMONIA")\nIMAGE_SIZE = (150, 150)\nSEED = 42\n\n\ndef default_data_dir():\n    """Prefer the bundled sibling dataset, then the standard data location."""\n    candidates = (ROOT.parent / "chest_xray", ROOT / "data" / "chest_xray")\n    return next((path for path in candidates if all((path / s).is_dir()\n                 for s in ("train", "val", "test"))), candidates[1])\n', 'src/data_loader.py': '"""Inspect the original split layout without moving any images."""\nimport hashlib\nfrom pathlib import Path\n\nfrom .config import CLASSES\n\nEXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}\n\n\ndef scan_dataset(data_dir):\n    """Return records with path, split and numeric label in deterministic order."""\n    root = Path(data_dir).resolve()\n    records = []\n    for split in ("train", "val", "test"):\n        for label, name in enumerate(CLASSES):\n            folder = root / split / name\n            if not folder.is_dir():\n                raise FileNotFoundError(f"Missing dataset folder: {folder}")\n            paths = sorted(p for p in folder.rglob("*")\n                           if p.is_file() and p.suffix.lower() in EXTENSIONS\n                           and not p.name.startswith("."))\n            if not paths:\n                raise ValueError(f"No supported images in {folder}")\n            records.extend({"path": p, "split": split, "label": label}\n                           for p in paths)\n    return records\n\n\ndef distribution(records):\n    """Return a table of counts using the fixed class ordering."""\n    import pandas as pd\n    frame = pd.DataFrame(records)\n    counts = pd.crosstab(frame["split"], frame["label"])\n    return counts.reindex(index=["train", "val", "test"], columns=[0, 1],\n                          fill_value=0).rename(columns=dict(enumerate(CLASSES)))\n\n\ndef cross_split_duplicates(records):\n    """Find byte-identical files across splits. This cannot detect patient overlap."""\n    seen = {}\n    collisions = []\n    for record in records:\n        digest = hashlib.sha256()\n        with record["path"].open("rb") as stream:\n            for chunk in iter(lambda: stream.read(1024 * 1024), b""):\n                digest.update(chunk)\n        key = digest.digest()\n        previous = seen.setdefault(key, record)\n        if previous["split"] != record["split"]:\n            collisions.append((previous["path"], record["path"]))\n    return collisions\n\n\ndef assert_no_cross_split_duplicates(records):\n    """Stop training if exact cross-split duplicates are found."""\n    duplicates = cross_split_duplicates(records)\n    if duplicates:\n        raise ValueError(f"Found {len(duplicates)} cross-split duplicate(s), e.g. "\n                         f"{duplicates[0]}. Resolve leakage before training.")\n', 'src/evaluate.py': '"""Evaluate a fixed checkpoint on the held-out test split."""\nimport json\nfrom pathlib import Path\n\nimport numpy as np\n\nfrom .config import CLASSES\nfrom .data_loader import scan_dataset\nfrom .preprocessing import make_dataset\n\n\ndef evaluate(data_dir, model_path, output_dir, batch_size=32):\n    """Write actual test metrics and plots to a new directory."""\n    import matplotlib.pyplot as plt\n    import seaborn as sns\n    import tensorflow as tf\n    from sklearn.metrics import (accuracy_score, precision_score, recall_score,\n        f1_score, confusion_matrix, classification_report, roc_curve, roc_auc_score)\n\n    if batch_size < 1:\n        raise ValueError("batch_size must be positive")\n    records = scan_dataset(data_dir)\n    ds = make_dataset(records, "test", batch_size)\n    model = tf.keras.models.load_model(model_path)\n    probabilities, labels = [], []\n    for images, targets in ds:\n        probabilities.extend(model(images, training=False).numpy().ravel())\n        labels.extend(targets.numpy().ravel())\n    labels = np.asarray(labels, dtype=int)\n    probabilities = np.asarray(probabilities)\n    predictions = (probabilities >= 0.5).astype(int)\n    matrix = confusion_matrix(labels, predictions, labels=[0, 1])\n    metrics = {\n        "threshold": 0.5,\n        "accuracy": float(accuracy_score(labels, predictions)),\n        "precision": float(precision_score(labels, predictions, zero_division=0)),\n        "recall": float(recall_score(labels, predictions, zero_division=0)),\n        "f1": float(f1_score(labels, predictions, zero_division=0)),\n        "auc": float(roc_auc_score(labels, probabilities)),\n        "confusion_matrix": matrix.tolist(),\n        "classification_report": classification_report(labels, predictions,\n            labels=[0, 1], target_names=CLASSES, output_dict=True, zero_division=0),\n    }\n    output_dir = Path(output_dir)\n    output_dir.mkdir(parents=True, exist_ok=False)\n    (output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")\n    fig, ax = plt.subplots()\n    sns.heatmap(matrix, annot=True, fmt="d", cmap="Blues", xticklabels=CLASSES,\n                yticklabels=CLASSES, ax=ax)\n    ax.set(xlabel="Predicted", ylabel="Actual", title="Test confusion matrix")\n    fig.tight_layout()\n    fig.savefig(output_dir / "confusion_matrix.png")\n    plt.close(fig)\n    fpr, tpr, _ = roc_curve(labels, probabilities)\n    fig, ax = plt.subplots()\n    ax.plot(fpr, tpr, label=f"AUC = {metrics[\'auc\']:.3f}")\n    ax.plot([0, 1], [0, 1], "--", color="gray")\n    ax.set(xlabel="False positive rate", ylabel="True positive rate", title="Test ROC")\n    ax.legend()\n    fig.tight_layout()\n    fig.savefig(output_dir / "roc.png")\n    plt.close(fig)\n    return metrics\n', 'src/gradcam.py': '"""Inspect convolutional activations, filters and Grad-CAM explanations."""\nfrom pathlib import Path\n\nimport numpy as np\n\nfrom .data_loader import scan_dataset\nfrom .preprocessing import read_image\n\n\ndef gradcam(model, image, layer_name):\n    """Compute a positive-class Grad-CAM for a single normalized image."""\n    import tensorflow as tf\n    target = model.get_layer(layer_name)\n    # Run the Sequential layers explicitly to retain the activation tensor.\n    x = tf.convert_to_tensor(image[None, ...])\n    with tf.GradientTape() as tape:\n        tape.watch(x)\n        activation = None\n        for layer in model.layers:\n            x = layer(x, training=False)\n            if layer is target:\n                activation = x\n        if activation is None:\n            raise ValueError("Target layer was not reached")\n        score = x[:, 0]\n    gradients = tape.gradient(score, activation)\n    weights = tf.reduce_mean(gradients, axis=(1, 2), keepdims=True)\n    heat = tf.reduce_sum(weights * activation, axis=-1)[0]\n    heat = tf.maximum(heat, 0)\n    heat = tf.math.divide_no_nan(heat, tf.reduce_max(heat))\n    return heat.numpy()\n\n\ndef visualize(data_dir, model_path, output_dir, index=0):\n    """Save test image, positive-class Grad-CAM, feature maps and first filters."""\n    import cv2\n    import matplotlib.pyplot as plt\n    import tensorflow as tf\n    records = [r for r in scan_dataset(data_dir) if r["split"] == "test"]\n    if not 0 <= index < len(records):\n        raise IndexError(f"Test index must be between 0 and {len(records)-1}")\n    image = read_image(records[index]["path"])\n    model = tf.keras.models.load_model(model_path)\n    convs = [layer for layer in model.layers\n             if isinstance(layer, tf.keras.layers.Conv2D)]\n    if not convs:\n        raise ValueError("Model contains no Conv2D layers")\n    heat = gradcam(model, image, convs[-1].name)\n    heat = cv2.resize(heat, (image.shape[1], image.shape[0]))\n    output_dir = Path(output_dir)\n    output_dir.mkdir(parents=True, exist_ok=False)\n    fig, axes = plt.subplots(1, 3, figsize=(10, 4))\n    axes[0].imshow(image[..., 0], cmap="gray")\n    axes[1].imshow(heat, cmap="jet", vmin=0, vmax=1)\n    axes[2].imshow(image[..., 0], cmap="gray")\n    axes[2].imshow(heat, cmap="jet", alpha=0.4, vmin=0, vmax=1)\n    for ax, title in zip(axes, ("X-ray", "Pneumonia Grad-CAM", "Overlay")):\n        ax.set_title(title)\n        ax.axis("off")\n    fig.tight_layout()\n    fig.savefig(output_dir / "gradcam.png")\n    plt.close(fig)\n    intermediate = tf.keras.Model(model.inputs, convs[-1].output)\n    maps = intermediate(image[None, ...], training=False).numpy()[0]\n    fig, axes = plt.subplots(2, 4, figsize=(8, 4))\n    for i, ax in enumerate(axes.flat):\n        ax.imshow(maps[..., i], cmap="viridis")\n        ax.set_title(f"Channel {i}")\n        ax.axis("off")\n    fig.tight_layout()\n    fig.savefig(output_dir / "feature_maps.png")\n    plt.close(fig)\n    filters = convs[0].get_weights()[0]\n    fig, axes = plt.subplots(2, 4, figsize=(8, 4))\n    for i, ax in enumerate(axes.flat):\n        ax.imshow(filters[:, :, 0, i], cmap="coolwarm")\n        ax.set_title(f"Filter {i}")\n        ax.axis("off")\n    fig.tight_layout()\n    fig.savefig(output_dir / "filters.png")\n    plt.close(fig)\n', 'src/model.py': '"""A small CNN trained from scratch."""\nimport random\n\nimport numpy as np\n\nfrom .config import IMAGE_SIZE, SEED\n\n\ndef set_seeds():\n    """Seed Python, NumPy and TensorFlow."""\n    import tensorflow as tf\n    random.seed(SEED)\n    np.random.seed(SEED)\n    tf.keras.utils.set_random_seed(SEED)\n\n\ndef build_model():\n    """Build a binary classifier with training-only augmentation layers."""\n    from tensorflow.keras import Sequential, layers, regularizers\n    model = Sequential([\n        layers.Input(shape=(*IMAGE_SIZE, 1)),\n        layers.RandomRotation(0.03, seed=SEED),\n        layers.RandomZoom(0.05, seed=SEED + 1),\n        layers.Conv2D(16, 3, padding="same", use_bias=False),\n        layers.BatchNormalization(),\n        layers.Activation("relu"),\n        layers.MaxPooling2D(),\n        layers.Conv2D(32, 3, padding="same", use_bias=False),\n        layers.BatchNormalization(),\n        layers.Activation("relu"),\n        layers.MaxPooling2D(),\n        layers.Conv2D(64, 3, padding="same", use_bias=False),\n        layers.BatchNormalization(),\n        layers.Activation("relu"),\n        layers.MaxPooling2D(),\n        layers.GlobalAveragePooling2D(),\n        layers.Dense(64, activation="relu", kernel_regularizer=regularizers.l2(1e-4)),\n        layers.Dropout(0.4, seed=SEED + 2),\n        layers.Dense(1, activation="sigmoid"),\n    ], name="custom_cnn")\n    model.compile(optimizer="adam", loss="binary_crossentropy", metrics=["accuracy"])\n    return model\n', 'src/preprocessing.py': '"""Image decoding and streaming TensorFlow input pipelines."""\nimport cv2\nimport numpy as np\n\nfrom .config import IMAGE_SIZE, SEED\n\n\ndef read_image(path):\n    """Read a grayscale image, resize and normalize to float32 in [0, 1]."""\n    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)\n    if image is None:\n        raise ValueError(f"Cannot decode image: {path}")\n    height, width = IMAGE_SIZE\n    image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)\n    return (image.astype(np.float32) / 255.0)[..., None]\n\n\ndef make_dataset(records, split, batch_size=32):\n    """Stream images for a single split. Only training is shuffled."""\n    import tensorflow as tf\n    selected = [r for r in records if r["split"] == split]\n    if not selected:\n        raise ValueError(f"Empty split: {split}")\n    paths = [str(r["path"]) for r in selected]\n    labels = np.asarray([r["label"] for r in selected], dtype=np.float32)\n    ds = tf.data.Dataset.from_tensor_slices((paths, labels))\n    if split == "train":\n        ds = ds.shuffle(len(paths), seed=SEED, reshuffle_each_iteration=True)\n\n    def decode(path, label):\n        def load(value):\n            return read_image(value.numpy().decode("utf-8"))\n        image = tf.py_function(load, [path], tf.float32)\n        image.set_shape((*IMAGE_SIZE, 1))\n        return image, tf.reshape(label, (1,))\n\n    return ds.map(decode, num_parallel_calls=tf.data.AUTOTUNE,\n                  deterministic=True).batch(batch_size).prefetch(tf.data.AUTOTUNE)\n', 'src/train.py': '"""Train using the original train and validation splits."""\nimport json\nfrom pathlib import Path\n\nfrom .data_loader import assert_no_cross_split_duplicates, scan_dataset\nfrom .model import build_model, set_seeds\nfrom .preprocessing import make_dataset\n\n\ndef plot_history(history, output_dir):\n    import matplotlib.pyplot as plt\n    for metric in ("accuracy", "loss"):\n        fig, ax = plt.subplots()\n        ax.plot(history[metric], label="Training")\n        ax.plot(history["val_" + metric], label="Validation")\n        ax.set(xlabel="Epoch", ylabel=metric.title(), title=metric.title())\n        ax.legend()\n        fig.tight_layout()\n        fig.savefig(Path(output_dir) / f"{metric}.png")\n        plt.close(fig)\n\n\ndef train(data_dir, run_dir, epochs=20, batch_size=32):\n    """Train and save the best validation-loss checkpoint in a new run directory."""\n    import tensorflow as tf\n    if epochs < 1 or batch_size < 1:\n        raise ValueError("epochs and batch_size must be positive")\n    records = scan_dataset(data_dir)\n    assert_no_cross_split_duplicates(records)\n    run_dir = Path(run_dir)\n    run_dir.mkdir(parents=True, exist_ok=False)\n    set_seeds()\n    train_ds = make_dataset(records, "train", batch_size)\n    val_ds = make_dataset(records, "val", batch_size)\n    model = build_model()\n    callbacks = [\n        tf.keras.callbacks.ModelCheckpoint(str(run_dir / "best.keras"),\n            monitor="val_loss", save_best_only=True),\n        tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=5,\n            restore_best_weights=True),\n        tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5,\n            patience=3, min_lr=1e-6),\n    ]\n    history = model.fit(train_ds, validation_data=val_ds, epochs=epochs,\n                        callbacks=callbacks).history\n    history = {key: [float(v) for v in values] for key, values in history.items()}\n    (run_dir / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")\n    plot_history(history, run_dir)\n    return run_dir / "best.keras"\n', 'main.py': '"""Run from the repository root: python main.py --help."""\nimport argparse\nfrom pathlib import Path\n\nfrom src.config import default_data_dir\nfrom src.data_loader import scan_dataset, distribution, cross_split_duplicates\n\n\ndef explore(data_dir, output_dir):\n    import matplotlib.pyplot as plt\n    import seaborn as sns\n    from src.config import CLASSES\n    from src.preprocessing import read_image\n    records = scan_dataset(data_dir)\n    counts = distribution(records)\n    print(counts)\n    duplicates = cross_split_duplicates(records)\n    print(f"Cross-split byte-identical pairs: {len(duplicates)}")\n    for pair in duplicates[:5]:\n        print(pair)\n    output_dir = Path(output_dir)\n    output_dir.mkdir(parents=True, exist_ok=False)\n    counts.to_csv(output_dir / "distribution.csv")\n    fig, ax = plt.subplots()\n    sns.heatmap(counts, annot=True, fmt="d", cmap="Blues", ax=ax)\n    ax.set_title("Image counts by split")\n    fig.tight_layout()\n    fig.savefig(output_dir / "distribution.png")\n    plt.close(fig)\n    fig, axes = plt.subplots(1, 2, figsize=(7, 4))\n    for label, ax in enumerate(axes):\n        record = next(r for r in records if r["split"] == "train" and r["label"] == label)\n        ax.imshow(read_image(record["path"])[..., 0], cmap="gray")\n        ax.set_title(CLASSES[label])\n        ax.axis("off")\n    fig.tight_layout()\n    fig.savefig(output_dir / "samples.png")\n    plt.close(fig)\n\n\ndef main():\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument("--data", type=Path, default=default_data_dir(),\n                        help="Directory containing train, val and test")\n    sub = parser.add_subparsers(dest="command", required=True)\n    p = sub.add_parser("explore")\n    p.add_argument("--out", type=Path, required=True)\n    p = sub.add_parser("train")\n    p.add_argument("--out", type=Path, required=True, help="New run directory")\n    p.add_argument("--epochs", type=int, default=20)\n    p.add_argument("--batch-size", type=int, default=32)\n    p = sub.add_parser("evaluate")\n    p.add_argument("--model", type=Path, required=True)\n    p.add_argument("--out", type=Path, required=True)\n    p.add_argument("--batch-size", type=int, default=32)\n    p = sub.add_parser("interpret")\n    p.add_argument("--model", type=Path, required=True)\n    p.add_argument("--out", type=Path, required=True)\n    p.add_argument("--index", type=int, default=0)\n    args = parser.parse_args()\n    if args.command == "explore":\n        explore(args.data, args.out)\n    elif args.command == "train":\n        from src.train import train\n        print(train(args.data, args.out, args.epochs, args.batch_size))\n    elif args.command == "evaluate":\n        from src.evaluate import evaluate\n        print(evaluate(args.data, args.model, args.out, args.batch_size))\n    else:\n        from src.gradcam import visualize\n        visualize(args.data, args.model, args.out, args.index)\n\n\nif __name__ == "__main__":\n    main()\n'}
+for name, content in source_files.items():
+    path = project / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding='utf-8')
+os.chdir(project)
+sys.path.insert(0, str(project))
+
+==============================================================================
+COLAB UPLOADED CELL 3 (markdown)
+==============================================================================
+## Load the public dataset
+The original train, validation and test folders are preserved. Source: [Kaggle dataset](https://www.kaggle.com/datasets/paultimothymooney/chest-xray-pneumonia).
+
+==============================================================================
+COLAB UPLOADED CELL 4 (code)
+==============================================================================
+import kagglehub
+from src.data_loader import scan_dataset, distribution, assert_no_cross_split_duplicates
+location = Path(kagglehub.dataset_download('paultimothymooney/chest-xray-pneumonia'))
+candidates = [p.parent for p in location.rglob('train') if p.is_dir() and all((p.parent / s / 'NORMAL').is_dir() and (p.parent / s / 'PNEUMONIA').is_dir() for s in ('train','val','test')) and '__MACOSX' not in p.parts]
+if not candidates:
+    raise FileNotFoundError(f'No split folders under {location}')
+data = min(candidates, key=lambda p: (len(p.parts), str(p)))
+records = scan_dataset(data)
+print(data)
+print(distribution(records))
+assert_no_cross_split_duplicates(records)
+
+==============================================================================
+COLAB UPLOADED CELL 5 (markdown)
+==============================================================================
+## Explore training images
+The validation set is small. Keep the test set reserved for final evaluation.
+
+==============================================================================
+COLAB UPLOADED CELL 6 (code)
+==============================================================================
+import matplotlib.pyplot as plt
+from src.preprocessing import read_image
+from src.config import CLASSES
+fig, axes = plt.subplots(1, 2, figsize=(7, 4))
+for label, ax in enumerate(axes):
+    row = next(r for r in records if r['split'] == 'train' and r['label'] == label)
+    ax.imshow(read_image(row['path'])[..., 0], cmap='gray')
+    ax.set_title(CLASSES[label]); ax.axis('off')
+plt.show()
+
+==============================================================================
+COLAB UPLOADED CELL 7 (markdown)
+==============================================================================
+## Build and train
+Three convolution blocks learn features. Global average pooling and a sigmoid output produce a pneumonia score. Augmentation applies only during training.
+
+==============================================================================
+COLAB UPLOADED CELL 8 (code)
+==============================================================================
+import tensorflow as tf
+from src.model import build_model, set_seeds
+from src.train import train
+print('TensorFlow:', tf.__version__, 'GPUs:', tf.config.list_physical_devices('GPU'))
+set_seeds()
+build_model().summary()
+
+==============================================================================
+COLAB UPLOADED CELL 9 (code)
+==============================================================================
+from datetime import datetime
+run = project / 'models' / datetime.now().strftime('run_%Y%m%d_%H%M%S_%f')
+best = train(data, run, epochs=10, batch_size=32)
+print('Best checkpoint:', best)
+
+==============================================================================
+COLAB UPLOADED CELL 10 (code)
+==============================================================================
+from IPython.display import display, Image
+for name in ('accuracy.png', 'loss.png'):
+    display(Image(filename=str(run / name)))
+
+==============================================================================
+COLAB UPLOADED CELL 11 (markdown)
+==============================================================================
+## Final test evaluation
+Evaluate the checkpoint chosen by validation loss. Recall measures how many pneumonia cases were detected. False negatives are pneumonia cases predicted as normal.
+
+==============================================================================
+COLAB UPLOADED CELL 12 (code)
+==============================================================================
+from src.evaluate import evaluate
+metrics = evaluate(data, best, run / 'evaluation')
+print({k: metrics[k] for k in ('accuracy','precision','recall','f1','auc')})
+display(Image(filename=str(run / 'evaluation' / 'confusion_matrix.png')))
+display(Image(filename=str(run / 'evaluation' / 'roc.png')))
+
+==============================================================================
+COLAB UPLOADED CELL 13 (markdown)
+==============================================================================
+## Interpretability
+Grad-CAM highlights regions associated with the pneumonia score. It cannot establish that the model reasons correctly.
+
+==============================================================================
+COLAB UPLOADED CELL 14 (code)
+==============================================================================
+from src.gradcam import visualize
+visualize(data, best, run / 'interpretation', index=0)
+for name in ('gradcam.png','feature_maps.png','filters.png'):
+    display(Image(filename=str(run / 'interpretation' / name)))
+
+==============================================================================
+COLAB UPLOADED CELL 15 (markdown)
+==============================================================================
+## Save results
+Colab storage is temporary. Download the checkpoint, metrics and plots as a ZIP using the cell below. The ZIP excludes the dataset. This project is educational and is not clinically validated.
+
+==============================================================================
+COLAB UPLOADED CELL 16 (code)
+==============================================================================
+import shutil
+from google.colab import files
+archive = shutil.make_archive(str(project / 'cnn_results'), 'zip', root_dir=run)
+files.download(archive)
+
+==============================================================================
+COLAB ADDED METRICS DISPLAY CELL
+==============================================================================
+# Display the completed run's metrics without reevaluating the test set.
+if 'metrics' in globals():
+    import json
+    print(json.dumps(metrics, indent=2))
+else:
+    print('Run the training and evaluation cells below to see results.')
+
+==============================================================================
+LOCAL NOTEBOOK 01_data_exploration.ipynb CELL 0 (markdown)
+==============================================================================
+# Data exploration
+Inspect the published splits and view training examples.
+
+==============================================================================
+LOCAL NOTEBOOK 01_data_exploration.ipynb CELL 1 (code)
+==============================================================================
+from pathlib import Path
+import sys
+
+# Find the repository when Jupyter starts inside notebooks/.
+root = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / "src" / "config.py").exists()), None)
+if root is None:
+    raise RuntimeError("Start Jupyter from the repository or its notebooks folder.")
+sys.path.insert(0, str(root))
+from src.config import default_data_dir
+data = default_data_dir()
+print(data)
+
+==============================================================================
+LOCAL NOTEBOOK 01_data_exploration.ipynb CELL 2 (code)
+==============================================================================
+from src.data_loader import scan_dataset, distribution, cross_split_duplicates
+records = scan_dataset(data)
+distribution(records)
+
+==============================================================================
+LOCAL NOTEBOOK 01_data_exploration.ipynb CELL 3 (code)
+==============================================================================
+duplicates = cross_split_duplicates(records)
+print("Cross-split byte-identical pairs:", len(duplicates))
+
+==============================================================================
+LOCAL NOTEBOOK 01_data_exploration.ipynb CELL 4 (code)
+==============================================================================
+import matplotlib.pyplot as plt
+from src.config import CLASSES
+from src.preprocessing import read_image
+fig, axes = plt.subplots(1, 2, figsize=(7, 4))
+for label, ax in enumerate(axes):
+    record = next(r for r in records if r["split"] == "train" and r["label"] == label)
+    ax.imshow(read_image(record["path"])[..., 0], cmap="gray")
+    ax.set_title(CLASSES[label])
+    ax.axis("off")
+plt.show()
+
+==============================================================================
+LOCAL NOTEBOOK 02_preprocessing.ipynb CELL 0 (markdown)
+==============================================================================
+# Preprocessing
+Decode, resize and normalize a training image. The input pipeline streams each split separately.
+
+==============================================================================
+LOCAL NOTEBOOK 02_preprocessing.ipynb CELL 1 (code)
+==============================================================================
+from pathlib import Path
+import sys
+
+# Find the repository when Jupyter starts inside notebooks/.
+root = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / "src" / "config.py").exists()), None)
+if root is None:
+    raise RuntimeError("Start Jupyter from the repository or its notebooks folder.")
+sys.path.insert(0, str(root))
+from src.config import default_data_dir
+data = default_data_dir()
+print(data)
+
+==============================================================================
+LOCAL NOTEBOOK 02_preprocessing.ipynb CELL 2 (code)
+==============================================================================
+from src.data_loader import scan_dataset
+from src.preprocessing import read_image, make_dataset
+records = scan_dataset(data)
+sample = next(r for r in records if r["split"] == "train")
+image = read_image(sample["path"])
+print(image.shape, image.dtype, image.min(), image.max())
+
+==============================================================================
+LOCAL NOTEBOOK 02_preprocessing.ipynb CELL 3 (code)
+==============================================================================
+train_ds = make_dataset(records, "train", batch_size=8)
+images, labels = next(iter(train_ds))
+print(images.shape, labels.shape)
+
+==============================================================================
+LOCAL NOTEBOOK 02_preprocessing.ipynb CELL 4 (markdown)
+==============================================================================
+Random rotation and zoom are applied inside the model during training only. The test split remains reserved for final evaluation.
+
+==============================================================================
+LOCAL NOTEBOOK 03_model_training.ipynb CELL 0 (markdown)
+==============================================================================
+# Train a custom CNN
+Run training when ready. The function requires a new run directory and saves the best validation checkpoint.
+
+==============================================================================
+LOCAL NOTEBOOK 03_model_training.ipynb CELL 1 (code)
+==============================================================================
+from pathlib import Path
+import sys
+
+# Find the repository when Jupyter starts inside notebooks/.
+root = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / "src" / "config.py").exists()), None)
+if root is None:
+    raise RuntimeError("Start Jupyter from the repository or its notebooks folder.")
+sys.path.insert(0, str(root))
+from src.config import default_data_dir
+data = default_data_dir()
+print(data)
+
+==============================================================================
+LOCAL NOTEBOOK 03_model_training.ipynb CELL 2 (code)
+==============================================================================
+from src.model import build_model, set_seeds
+set_seeds()
+model = build_model()
+model.summary()
+
+==============================================================================
+LOCAL NOTEBOOK 03_model_training.ipynb CELL 3 (code)
+==============================================================================
+from src.train import train
+run_dir = root / "models" / "notebook_run_01"
+# Change the directory name for a new run.
+best_model = train(data, run_dir, epochs=20, batch_size=32)
+print(best_model)
+
+==============================================================================
+LOCAL NOTEBOOK 03_model_training.ipynb CELL 4 (code)
+==============================================================================
+import json
+import matplotlib.pyplot as plt
+history = json.loads((run_dir / "history.json").read_text())
+plt.plot(history["accuracy"], label="Training")
+plt.plot(history["val_accuracy"], label="Validation")
+plt.legend()
+plt.show()
+
+==============================================================================
+LOCAL NOTEBOOK 03_model_training.ipynb CELL 5 (markdown)
+==============================================================================
+After choosing the final checkpoint, use the evaluation command in the README once on the held-out test set.
+
+==============================================================================
+STUDY QUESTIONS
+==============================================================================
+
+1. Why is the input shape (150,150,1) and what does the final 1 mean?
+2. How do convolution filters differ from max pooling?
+3. Why does augmentation apply only during training?
+4. Why select epoch 4 by validation loss when later training accuracy is higher?
+5. Compute precision and recall from the confusion matrix.
+6. Why can ROC AUC be 0.8322 while accuracy at threshold 0.5 is 0.6506?
+7. How could the tiny validation set and class imbalance affect conclusions?
+8. What can Grad-CAM show, and what can it not prove?

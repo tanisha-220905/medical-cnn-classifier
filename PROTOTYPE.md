@@ -5,8 +5,8 @@ clinically validated and must never be used for diagnosis or treatment.
 
 ## Get the checkpoint
 
-Open the [completed Colab run](https://colab.research.google.com/drive/1_mztGo1BfFIt9HGv-uFK74Q6rJZzwKNq).
-Download the results ZIP from its final cell while the runtime still exists,
+Open the [Colab reproduction notebook](https://colab.research.google.com/github/tanisha-220905/medical-cnn-classifier/blob/main/Pneumonia_CNN_Colab.ipynb).
+Run the notebook to train a checkpoint, then download the results ZIP from its final cell while the runtime still exists,
 or use a previously downloaded ZIP. Extract `best.keras` into `models/best.keras`.
 The checkpoint and dataset are deliberately excluded from Git.
 

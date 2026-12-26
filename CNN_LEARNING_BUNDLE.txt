@@ -39,7 +39,7 @@ PROJECT AND DATA FLOW
 COLAB RUN — OBSERVED ENVIRONMENT AND DATA
 ==============================================================================
 
-Notebook: https://colab.research.google.com/drive/1_mztGo1BfFIt9HGv-uFK74Q6rJZzwKNq
+Reproduction notebook: https://colab.research.google.com/github/tanisha-220905/medical-cnn-classifier/blob/main/Pneumonia_CNN_Colab.ipynb
 TensorFlow: 2.22.0
 GPUs: []
 Dataset source: paultimothymooney/chest-xray-pneumonia via kagglehub

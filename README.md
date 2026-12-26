@@ -1,101 +1,135 @@
-# Pneumonia Detection from Chest X-ray Images using a Custom CNN
+# Pneumonia Classification with a Custom CNN
 
-An educational TensorFlow/Keras project for classifying chest X-rays as **NORMAL** or **PNEUMONIA**. It demonstrates a complete workflow from inspection to a small CNN trained from scratch. It is **not clinically validated** and must not be used for diagnosis or treatment.
+A TensorFlow/Keras computer vision project that classifies chest X-rays as
+**NORMAL** or **PNEUMONIA**. The project includes a custom CNN trained from
+scratch, reproducible training and evaluation scripts, interpretability tools,
+and a Streamlit inference prototype.
 
-## Dataset
+> **Educational use only.** This model is not clinically validated and must
+> not be used for diagnosis or treatment.
 
-The expected layout is described in [data/README.md](data/README.md). The workspace contains the original-style train, validation and test folders. The default loader uses the sibling `chest_xray` folder when available, otherwise `data/chest_xray`. An explicit `--data` path overrides both.
+## Experiment at a glance
 
-The commonly distributed [Chest X-Ray Images (Pneumonia) dataset on Kaggle](https://www.kaggle.com/datasets/paultimothymooney/chest-xray-pneumonia) is attributed to the work of Kermany et al., [Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning](https://doi.org/10.1016/j.cell.2018.02.010), Cell, 2018. Verify the provenance and terms of your copy before redistribution. Images are not included in this repository.
+| Held-out accuracy | Precision | Recall | F1 | ROC AUC |
+| --- | --- | --- | --- | --- |
+| 65.06% | 64.19% | 99.74% | 78.11% | 0.8322 |
 
-The inspected local copy contains 1,341 NORMAL and 3,875 PNEUMONIA training images, 8 of each class for validation, and 234 NORMAL and 390 PNEUMONIA test images. Counts reflect supported image files, not a full decode audit.
+The selected checkpoint was epoch 4 of 9 completed epochs, chosen by
+validation loss. Results use a 0.5 threshold with PNEUMONIA as the positive
+class. The test set contained 624 images.
 
-## Workflow
+![Confusion matrix with 17 true negatives, 217 false positives, 1 false negative and 389 true positives](reports/confusion_matrix.svg)
 
-1. Inspect folders, counts, sample images and exact cross-split duplicates.
-2. Decode grayscale images, resize to 150 × 150, normalize to [0, 1], and encode NORMAL as 0 and PNEUMONIA as 1.
-3. Train with augmentation on training batches only. Select the checkpoint by validation loss.
-4. Evaluate the fixed checkpoint on the held-out test set.
-5. Inspect feature maps, first-layer filters and positive-class Grad-CAM overlays.
+The model detected 389 of 390 pneumonia images and flagged 217 of 234 normal
+images. The high recall therefore comes with a high false-positive rate.
+See the [experiment data](reports/experiment.json) for the full classification
+report and rounded epoch logs.
+
+## Architecture
 
 ```mermaid
 flowchart TD
-    A["150 × 150 × 1 input"] --> B["Random rotation and zoom during training"]
+    A["150 × 150 grayscale input"] --> B["Random rotation and zoom (training only)"]
     B --> C["Conv 16 → BatchNorm → ReLU → MaxPool"]
     C --> D["Conv 32 → BatchNorm → ReLU → MaxPool"]
     D --> E["Conv 64 → BatchNorm → ReLU → MaxPool"]
     E --> F["Global average pooling"]
-    F --> G["Dense 64, ReLU"]
-    G --> H["Dropout 0.4"]
-    H --> I["Dense 1, sigmoid"]
+    F --> G["Dense 64, ReLU → Dropout 0.4"]
+    G --> H["Dense 1, sigmoid"]
 ```
 
-The model uses Adam and binary cross-entropy. Early stopping, a best-validation-loss checkpoint and learning-rate reduction are enabled. Augmentation layers are inactive during validation and inference.
+The network has 27,857 parameters. Training uses Adam, binary cross-entropy,
+early stopping, best-model checkpointing and learning-rate reduction.
 
-## Installation
+![Training and validation accuracy and loss across nine epochs](reports/training_curves.svg)
 
-Use Python 3.11 or 3.12 in a virtual environment. CPU execution is supported. From the repository root on Windows PowerShell
+The curves use the rounded values printed by Keras during the recorded run.
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+## Quick start
+
+Use Python 3.11 or 3.12 in a virtual environment. From the repository root
+
+```bash
+python -m venv .venv
+# Activate the environment using your platform's activation command.
+python -m pip install -r requirements.txt
 ```
 
-On macOS or Linux, create the environment with `python3.11 -m venv .venv` and use `.venv/bin/python` in the commands below. TensorFlow installation depends on platform and Python version.
+Place the extracted dataset under `data/chest_xray/` with the split layout
+described in [data/README.md](data/README.md). Alternatively, pass
+`--data PATH` before the command.
 
-## Run locally
-
-The examples use `python` from an activated environment. Alternatively, replace it with the virtual environment's Python executable.
-
-```powershell
+```bash
 python main.py explore --out outputs/exploration
 python main.py train --out models/run_01 --epochs 20 --batch-size 32
 python main.py evaluate --model models/run_01/best.keras --out outputs/evaluation_01
-python main.py interpret --model models/run_01/best.keras --out outputs/interpretation_01 --index 0
+python main.py interpret --model models/run_01/best.keras --out outputs/interpretation_01
 python -m unittest discover -s tests -v
 ```
 
-Choose a new output directory for each run. Training saves the best checkpoint, history JSON and accuracy/loss plots in the run directory. Evaluation writes metrics JSON, a confusion matrix and an ROC plot. The classification report is included in the JSON. Interpretation uses the selected test image and saves a heatmap, overlay, feature maps and filters.
+Use a new output directory for each run. Training selects the checkpoint using
+validation loss. Evaluation writes a classification report, confusion matrix
+and ROC curve. Interpretation generates Grad-CAM overlays, feature maps and
+first-layer filters.
 
-To specify a dataset location
+## Interactive prototype
 
-```powershell
-python main.py --data "path/to/chest_xray" explore --out outputs/exploration_02
+The [Streamlit prototype](PROTOTYPE.md) accepts a PNG or JPEG and displays the
+model class and sigmoid score. Generate a checkpoint with the training command
+or the Colab notebook, then place it at `models/best.keras`.
+
+```bash
+python -m pip install -r requirements-app.txt
+python -m streamlit run app.py
 ```
+
+The checkpoint and dataset are excluded from Git. See
+[prototype verification](PROTOTYPE_VERIFICATION.md) for the tested scope.
 
 ## Google Colab
 
-Upload the repository or clone your own GitHub repository, then change into its root with `%cd`. Install dependencies with `%pip install -r requirements.txt`. Mount Google Drive or upload the extracted dataset. Use the same commands in a notebook with a leading `!` and pass the mounted path with `--data`. A GPU runtime is optional. The three notebooks provide guided exploration, preprocessing and training.
+[Open the training notebook in Colab](https://colab.research.google.com/github/tanisha-220905/medical-cnn-classifier/blob/main/Pneumonia_CNN_Colab.ipynb). Run the cells in order to
+download the public dataset, train the CNN, evaluate the selected checkpoint
+and generate visualizations. The final cell packages the results and checkpoint
+for download. A GPU runtime is optional. The notebook is a reproducible
+workflow; a new run may produce different results.
 
-## Results
+## Dataset
 
-The [Colab experiment](https://colab.research.google.com/drive/1_mztGo1BfFIt9HGv-uFK74Q6rJZzwKNq) trained for 9 epochs with early stopping. Epoch 4 had the lowest validation loss and supplied the selected checkpoint. The following held-out results use the fixed 0.5 threshold and PNEUMONIA as the positive class.
+The [Chest X-Ray Images (Pneumonia) dataset](https://www.kaggle.com/datasets/paultimothymooney/chest-xray-pneumonia)
+is associated with Kermany et al.,
+[Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning](https://doi.org/10.1016/j.cell.2018.02.010),
+Cell, 2018. Verify the dataset terms before redistribution. Images are not
+included in this repository.
 
-| Test accuracy | Precision | Recall | F1 | ROC AUC |
-| --- | --- | --- | --- | --- |
-| 0.6506 | 0.6419 | 0.9974 | 0.7811 | 0.8322 |
+| Split | NORMAL | PNEUMONIA |
+| --- | ---: | ---: |
+| Train | 1,341 | 3,875 |
+| Validation | 8 | 8 |
+| Test | 234 | 390 |
 
-The test confusion matrix was TN 17, FP 217, FN 1, TP 389. The high recall came with many false positives. The Colab notebook generated the checkpoint, plots, classification report and metrics in its run directory and includes a ZIP download cell. Colab runtime files are temporary.
+The loader preserves the provided splits and checks for byte-identical
+cross-split files. This check cannot establish patient independence or detect
+all near-duplicates.
 
-### Visualizations
+## Project layout
 
-- Confusion matrix and ROC curve — generated in the evaluation output directory.
-- Training accuracy and loss — generated in the model run directory.
-- Grad-CAM, feature maps and filters — generated in the interpretation output directory.
+```text
+app.py                  Streamlit inference interface
+main.py                 Training and evaluation CLI
+src/                    Data, model, training, evaluation and Grad-CAM
+notebooks/              Guided local notebooks
+Pneumonia_CNN_Colab.ipynb  Colab workflow
+reports/                Recorded experiment metrics and charts
+tests/                  Unit tests
+```
 
-## Local verification
+## Limitations
 
-The dataset inspection and exploration commands completed successfully. All 5,856 supported images decoded and resized to 150 × 150, and the SHA-256 audit found zero byte-identical files across splits. The data-loading unit tests passed. The two local TensorFlow tests failed at import because Windows Application Control blocked native DLLs. Training, evaluation and visualization completed in Colab.
+The validation set has only 16 images, and the training classes are imbalanced.
+The data may reflect pediatric populations, acquisition artifacts and labeling
+bias. Grad-CAM is a coarse visualization of score-associated regions and does
+not establish clinical reasoning. Larger patient-separated validation cohorts,
+external evaluation and calibration are important next steps.
 
-## Interpretation and limitations
-
-PNEUMONIA is the positive class. Recall measures the fraction of pneumonia images detected. False negatives are pneumonia images classified as normal, so recall deserves attention alongside precision and the confusion matrix. The default decision threshold is 0.5. Any threshold tuning should use validation data only.
-
-The training set is imbalanced and the validation set contains only 16 images, making model selection noisy. The data may reflect pediatric patients, acquisition practices, labeling errors and institution-specific artifacts. Exact file hashing detects byte-identical cross-split files but cannot establish patient independence or detect all near-duplicates. Preserve the published splits and investigate patient identifiers before making stronger generalization claims.
-
-Feature maps show intermediate activations and filters show learned kernels. Grad-CAM highlights regions associated with the positive-class score for the chosen layer. It is coarse and can highlight artifacts. It does not establish correct medical reasoning or causality.
-
-## Future improvements
-
-Use larger patient-separated validation cohorts, external-site evaluation, calibration analysis and systematic error review. Consider class weighting using training data and validation-only comparisons. Clinical use would require independent clinical validation and appropriate oversight.
+The prototype and results are intended for learning and portfolio demonstration.
